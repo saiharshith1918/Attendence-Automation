@@ -50,6 +50,8 @@ def register():
     return jsonify({'message': f'{name} registered successfully'}), 200
 
 @app.route('/track', methods=['POST'])
+
+@app.route('/track', methods=['POST'])
 def track():
     file = request.files['file']
     image = face_recognition.load_image_file(file)
@@ -62,15 +64,38 @@ def track():
     for face in known_faces:
         match = face_recognition.compare_faces([face['encoding']], current_encoding)[0]
         if match:
-            mark_attendance(face['name'], face['roll'])
-            return jsonify({'message': f"Attendance marked for {face['name']}"}), 200
+            success = mark_attendance(face['name'], face['roll'])
+            if success:
+                return jsonify({'message': f"Attendance marked for {face['name']}"}), 200
+            else:
+                return jsonify({'message': f"{face['name']}, you have already marked present today"}), 200
 
     return jsonify({'message': 'Face not recognized'}), 404
 
 def mark_attendance(name, roll):
+    today = datetime.now().strftime('%Y-%m-%d')
+
+    # If file doesn’t exist yet, create it
+    if not os.path.exists(ATTENDANCE_FILE):
+        with open(ATTENDANCE_FILE, 'w') as f:
+            f.write('Name,Roll,DateTime\n')
+
+    # Read attendance file
+    with open(ATTENDANCE_FILE, 'r') as f:
+        lines = f.readlines()
+
+    # Check if already marked today
+    for line in lines:
+        if line.startswith(f"{name},{roll},") and today in line:
+            return False  # Already marked today
+
+    # If not marked, append new record
     now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
     with open(ATTENDANCE_FILE, 'a') as f:
-        f.write(f'{name},{roll},{now}\n')
+        f.write(f"{name},{roll},{now}\n")
+
+    return True
 
 if __name__ == '__main__':
     app.run(debug=True)
+
