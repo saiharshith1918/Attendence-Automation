@@ -3,9 +3,10 @@ from flask_cors import CORS
 import face_recognition
 import numpy as np
 import os
-import cv2
 from datetime import datetime
 import pickle
+import base64
+import cv2
 
 app = Flask(__name__)
 CORS(app)
@@ -22,20 +23,25 @@ if os.path.exists(ENCODINGS_FILE):
 else:
     known_faces = []
 
-# Utility to save encodings
+# Save encodings utility
 def save_encodings():
     with open(ENCODINGS_FILE, 'wb') as f:
         pickle.dump(known_faces, f)
 
+# Register a face
 @app.route('/register', methods=['POST'])
 def register():
-    file = request.files['file']
-    name = request.form['name']
-    roll = request.form['roll']
+    data = request.json
+    name = data['name']
+    roll = data['roll']
+    img_data = data['image']
 
-    image = face_recognition.load_image_file(file)
+    # Decode base64 image
+    image_bytes = base64.b64decode(img_data.split(',')[1])
+    np_arr = np.frombuffer(image_bytes, np.uint8)
+    image = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
+
     encodings = face_recognition.face_encodings(image)
-
     if not encodings:
         return jsonify({'message': 'No face detected'}), 400
 
@@ -49,14 +55,18 @@ def register():
 
     return jsonify({'message': f'{name} registered successfully'}), 200
 
-@app.route('/track', methods=['POST'])
-
+# Track attendance
 @app.route('/track', methods=['POST'])
 def track():
-    file = request.files['file']
-    image = face_recognition.load_image_file(file)
-    encodings = face_recognition.face_encodings(image)
+    data = request.json
+    img_data = data['image']
 
+    # Decode base64 image
+    image_bytes = base64.b64decode(img_data.split(',')[1])
+    np_arr = np.frombuffer(image_bytes, np.uint8)
+    image = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
+
+    encodings = face_recognition.face_encodings(image)
     if not encodings:
         return jsonify({'message': 'No face detected'}), 400
 
@@ -68,28 +78,25 @@ def track():
             if success:
                 return jsonify({'message': f"Attendance marked for {face['name']}"}), 200
             else:
-                return jsonify({'message': f"{face['name']}, you have already marked present today"}), 200
+                return jsonify({'message': f"{face['name']} already marked present today"}), 200
 
     return jsonify({'message': 'Face not recognized'}), 404
 
+# Prevent duplicate attendance in one day
 def mark_attendance(name, roll):
     today = datetime.now().strftime('%Y-%m-%d')
 
-    # If file doesn’t exist yet, create it
     if not os.path.exists(ATTENDANCE_FILE):
         with open(ATTENDANCE_FILE, 'w') as f:
             f.write('Name,Roll,DateTime\n')
 
-    # Read attendance file
     with open(ATTENDANCE_FILE, 'r') as f:
         lines = f.readlines()
 
-    # Check if already marked today
     for line in lines:
         if line.startswith(f"{name},{roll},") and today in line:
-            return False  # Already marked today
+            return False
 
-    # If not marked, append new record
     now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
     with open(ATTENDANCE_FILE, 'a') as f:
         f.write(f"{name},{roll},{now}\n")
@@ -98,4 +105,3 @@ def mark_attendance(name, roll):
 
 if __name__ == '__main__':
     app.run(debug=True)
-
